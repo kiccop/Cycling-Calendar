@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-19T10:28:44.314Z",
+  "updatedAt": "2026-12-20T10:36:16.301Z",
   "season": {
     "road": 2026,
     "roadNext": 2027,
@@ -8,12 +8,12 @@
     "gravel": 2026
   },
   "counts": {
-    "total": 2339,
-    "cx": 484,
-    "road": 1518,
+    "total": 2344,
+    "cx": 488,
+    "road": 1519,
     "gravel": 163,
     "mtb": 174,
-    "grandTours": 3
+    "grandTours": 4
   },
   "sources": [
     {
@@ -38,6 +38,10 @@
     }
   ],
   "errors": [
+    {
+      "url": "https://en.wikipedia.org/api/rest_v1/page/html/2027%20Giro%20d'Italia",
+      "error": "HTTP 404"
+    },
     {
       "url": "https://en.wikipedia.org/api/rest_v1/page/html/2027%20Vuelta%20a%20Espa%C3%B1a",
       "error": "HTTP 404"
