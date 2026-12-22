@@ -23,7 +23,7 @@ Copertura: **~2.300 gare** tra stagione 2026 e 2027, uomini e donne, elite / U23
 Le fonti sono state scelte perché **pubbliche, strutturate e aggiornate** (niente API a pagamento o calendar iCal inventati):
 
 - **[FirstCycling](https://firstcycling.com)** — calendari strada (WorldTour, ProSeries, continentali, campionati nazionali), ciclocross (con filtro per circuito `cal=WC/SP/X20`), MTB (`cat=CDM/CM`) e gravel. Donne tramite `g=1` dove disponibile.
-- **[Wikipedia](https://en.wikipedia.org)** (REST API) — **Grand Tours**: tappe + classifiche complete (aggiornate dopo ogni tappa); **Coppa del Mondo CX**: calendario, risultati e classifiche uomini/donne; **Women's World Tour** con podi.
+- **[Wikipedia](https://en.wikipedia.org)** (REST API) — **Grand Tours**: tappe + classifiche complete (aggiornate dopo ogni tappa); per le edizioni future non ancora presenti su en.wiki il percorso viene preso da it.wiki (Giro) e i tipi di tappa da de.wiki, mentre le date della Vuelta arrivano dalla pagina `YYYY UCI World Tour` finché il percorso non è pubblicato. Inoltre: **Coppa del Mondo CX** (calendario, risultati e classifiche uomini/donne) e **Women's World Tour** con podi.
 - **[HG Cross](https://hgcross.be)** — calendario del circuito HG Cross (ex Exact Cross).
 - **ProCyclingStats (archivio)** — fallback statico per continentali 2026 e gare donne elite non coperte altrove (`scripts/archive/pcs-2026.json`).
 
@@ -56,6 +56,7 @@ Durante la stagione dei Grand Tours il run giornaliero recepisce risultati di ta
 ```bash
 npm install
 npm run fetch-data   # genera public/data/*.json (richiede ~3-4 min, pause anti rate-limit)
+node scripts/fetch-data.mjs --gt-only   # aggiorna solo public/data/grand-tours.json
 npm run dev          # http://localhost:5173
 npm run build        # build di produzione in dist/
 npm run preview

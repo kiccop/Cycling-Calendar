@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Mountain, Timer, Users, Minus, TrendingUp, Trophy, ArrowRight, ExternalLink, CalendarDays, Route, Flag as FlagIcon } from 'lucide-react';
 import { Flag, Badge, SubTab, EmptyState, SourceLink } from './ui';
 import { GT_CONFIG, GT_STATUS, STAGE_TYPES } from '../lib/constants';
-import { fmtDate, fmtRange, fmtUpdatedAt, toursById } from '../lib/data';
+import { fmtDate, fmtRange, fmtUpdatedAt, toursById, sortEditions } from '../lib/data';
 
 const TYPE_ICON = { flat: Minus, hilly: TrendingUp, mountain: Mountain, itt: Timer, ttt: Users };
 
@@ -13,12 +13,6 @@ const JERSEYS = [
     { key: 'young', label: 'Giovani', color: '#e9edf5' },
     { key: 'team', label: 'Squadre', color: '#4c8dff' },
 ];
-
-function relevance(t) {
-    if (t.status === 'ongoing') return 0;
-    if (t.status === 'completed') return 1;
-    return 2;
-}
 
 function StageRow({ stage, today, gtColor }) {
     if (stage.rest) {
@@ -122,7 +116,7 @@ export default function GrandTours({ tours, today, updatedAt }) {
     }
 
     const id = ids.includes(selId) ? selId : ids[0];
-    const editions = [...byId[id]].sort((a, b) => relevance(a) - relevance(b) || (a.status === 'completed' ? b.endDate.localeCompare(a.endDate) : a.startDate.localeCompare(b.startDate)));
+    const editions = sortEditions(byId[id]);
     const year = years[id] || editions[0].year;
     const tour = editions.find((t) => t.year === year) || editions[0];
     const cfg = GT_CONFIG[id];
@@ -135,7 +129,7 @@ export default function GrandTours({ tours, today, updatedAt }) {
         <div>
             <div className="gt-selector">
                 {ids.map((tid) => {
-                    const t = [...byId[tid]].sort((a, b) => relevance(a) - relevance(b) || (a.status === 'completed' ? b.endDate.localeCompare(a.endDate) : a.startDate.localeCompare(b.startDate)))[0];
+                    const t = sortEditions(byId[tid])[0];
                     const c = GT_CONFIG[tid];
                     return (
                         <button
@@ -174,7 +168,7 @@ export default function GrandTours({ tours, today, updatedAt }) {
                 </div>
 
                 <div className="gt-hero-meta">
-                    <div className="m"><div className="v num">{stages.length}</div><div className="k">Tappe</div></div>
+                    <div className="m"><div className="v num">{stages.length || '—'}</div><div className="k">Tappe</div></div>
                     {tour.totalDistance && <div className="m"><div className="v num">{tour.totalDistance.toLocaleString('it-IT')} km</div><div className="k">Distanza totale</div></div>}
                     <div className="m"><div className="v"><Flag cc={cfg.country} size="lg" /></div><div className="k">Paese</div></div>
                     {tour.status === 'ongoing' && tour.currentStage && (
@@ -205,7 +199,7 @@ export default function GrandTours({ tours, today, updatedAt }) {
                         <div className="jersey"><CalendarDays size={18} /></div>
                         <div>
                             <div className="w-name">Partenza: {fmtDate(tour.startDate, { long: true })}</div>
-                            <div className="w-team">{stages[0] ? `${stages[0].from} → ${stages[0].to}` : ''} · Percorso provvisorio</div>
+                            <div className="w-team">{stages[0] ? `${stages[0].from} → ${stages[0].to} · Percorso provvisorio` : 'Percorso non ancora annunciato'}</div>
                         </div>
                     </div>
                 )}
@@ -221,9 +215,16 @@ export default function GrandTours({ tours, today, updatedAt }) {
             </div>
 
             {subtab === 'stages' ? (
-                <div className="stage-list">
-                    {tour.stages.map((s, i) => <StageRow key={s.rest ? `rest-${i}` : s.n} stage={s} today={today} gtColor={cfg.color} />)}
-                </div>
+                tour.stages.length ? (
+                    <div className="stage-list">
+                        {tour.stages.map((s, i) => <StageRow key={s.rest ? `rest-${i}` : s.n} stage={s} today={today} gtColor={cfg.color} />)}
+                    </div>
+                ) : (
+                    <EmptyState
+                        message="Percorso non ancora annunciato."
+                        hint={tour.startDate ? `Edizione in programma dal ${fmtDate(tour.startDate, { long: true })} al ${fmtDate(tour.endDate, { long: true })}. Le tappe appariranno appena pubblicate.` : undefined}
+                    />
+                )
             ) : availableJerseys.length ? (
                 <div>
                     <div className="jersey-tabs">

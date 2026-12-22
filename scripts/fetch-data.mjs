@@ -52,6 +52,7 @@ async function fetchText(url, { ua = UA_BROWSER, retries = 3, timeout = 25000 } 
                 signal: AbortSignal.timeout(timeout),
                 redirect: 'follow',
             });
+            if (res.status === 404) return null;
             if (res.status === 429 || res.status >= 500) {
                 const wait = attempt * 15000;
                 console.log(`  ${res.status} on ${url} — waiting ${wait / 1000}s (attempt ${attempt})`);
@@ -599,10 +600,28 @@ async function fetchGravel() {
 /* --------------------------------------------------------- Grand Tours */
 
 const GT_DEFS = [
-    { id: 'giro', name: "Giro d'Italia", country: 'IT', color: '#FF2D95', jersey: 'rosa', wiki: (y) => `${y} Giro d'Italia` },
+    {
+        id: 'giro', name: "Giro d'Italia", country: 'IT', color: '#FF2D95', jersey: 'rosa',
+        wiki: (y) => `${y} Giro d'Italia`,
+        // English page is often the last to appear for the next season; it.wiki has the route first.
+        alt: [{ lang: 'it', title: (y) => `Giro d'Italia ${y}` }],
+    },
     { id: 'tour', name: 'Tour de France', country: 'FR', color: '#FFD700', jersey: 'gialla', wiki: (y) => `${y} Tour de France` },
     { id: 'vuelta', name: 'Vuelta a España', country: 'ES', color: '#FF3B30', jersey: 'rossa', wiki: (y) => `${y} Vuelta a España` },
 ];
+
+const WIKI_LANGS = {
+    en: 'https://en.wikipedia.org/api/rest_v1/page/html/',
+    it: 'https://it.wikipedia.org/api/rest_v1/page/html/',
+    de: 'https://de.wikipedia.org/api/rest_v1/page/html/',
+};
+
+async function fetchWikiHtml(lang, title) {
+    const base = WIKI_LANGS[lang] || WIKI_LANGS.en;
+    const html = await fetchText(base + encodeURIComponent(title), { ua: UA_BOT });
+    await sleep(6000 + Math.floor(Math.random() * 2000));
+    return html;
+}
 
 const STAGE_TYPES = [
     [/team time trial/i, 'ttt'], [/individual time trial|time trial/i, 'itt'],
@@ -643,22 +662,39 @@ function parseCourse(txt, defaultCountry, $cell = null) {
     return { from: single, to: single };
 }
 
-async function fetchGrandTour(def, year) {
-    const title = def.wiki(year);
-    console.log(`wiki GT: ${title}`);
-    const html = await fetchText(WIKI + encodeURIComponent(title), { ua: UA_BOT });
-    await sleep(6000 + Math.floor(Math.random() * 2000));
-    if (!html) return null;
-    const $ = cheerio.load(html);
-    const tables = wikiTablesByHeading($);
-
-    const gt = {
+function baseGt(def, year) {
+    return {
         id: def.id, year, name: def.name, country: def.country, color: def.color, jersey: def.jersey,
-        url: `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`,
-        source: 'Wikipedia',
+        url: null, source: 'Wikipedia',
         stages: [], standings: {}, status: 'upcoming', currentStage: null,
         startDate: null, endDate: null, totalDistance: null, winner: null,
     };
+}
+
+function finalizeGt(gt, def) {
+    const stageDates = gt.stages.filter((s) => !s.rest).map((s) => s.date).sort();
+    if (stageDates.length) {
+        gt.startDate = stageDates[0];
+        gt.endDate = stageDates[stageDates.length - 1];
+    }
+    if (gt.startDate && gt.endDate && gt.status === 'upcoming') {
+        const today = NOW.toISOString().slice(0, 10);
+        if (today > gt.endDate && gt.standings.gc?.length) gt.status = 'completed';
+        else if (today >= gt.startDate && today <= gt.endDate) gt.status = 'ongoing';
+    }
+    if (!gt.totalDistance) {
+        const sum = gt.stages.reduce((a, s) => a + (s.distance || 0), 0);
+        if (sum) gt.totalDistance = Math.round(sum * 10) / 10;
+    }
+    return gt;
+}
+
+function parseEnglishGt(html, def, year, title) {
+    const $ = cheerio.load(html);
+    const tables = wikiTablesByHeading($);
+
+    const gt = baseGt(def, year);
+    gt.url = `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`;
 
     // --- stages table (under "Route and stages")
     const stageTable = tables.find((t) => /route and stages/i.test(t.h2) && /stage/i.test(t.caption) && t.$t.find('tr').first().text().includes('Course'));
@@ -731,23 +767,208 @@ async function fetchGrandTour(def, year) {
         }
     }
 
-    // dates + status fallback
-    const stageDates = gt.stages.filter((s) => !s.rest).map((s) => s.date).sort();
-    if (stageDates.length) {
-        gt.startDate = stageDates[0];
-        gt.endDate = stageDates[stageDates.length - 1];
-        if (gt.status === 'upcoming') {
-            const today = NOW.toISOString().slice(0, 10);
-            if (today > gt.endDate && gt.standings.gc) gt.status = 'completed';
-            else if (today >= gt.startDate && today <= gt.endDate) gt.status = 'ongoing';
-        }
-    }
-    if (!gt.totalDistance) {
-        const sum = gt.stages.reduce((a, s) => a + (s.distance || 0), 0);
-        if (sum) gt.totalDistance = Math.round(sum * 10) / 10;
-    }
+    finalizeGt(gt, def);
     console.log(`  → ${gt.stages.filter((s) => !s.rest).length} stages, status=${gt.status}, gc=${(gt.standings.gc || []).length}`);
     return gt;
+}
+
+/* ---- Italian Wikipedia layout (it.wiki has the next Giro route before en.wiki) ---- */
+
+const IT_MONTHS = { gennaio: 1, febbraio: 2, marzo: 3, aprile: 4, maggio: 5, giugno: 6, luglio: 7, agosto: 8, settembre: 9, ottobre: 10, novembre: 11, dicembre: 12 };
+const DE_MONTHS = { januar: 1, februar: 2, 'märz': 3, maerz: 3, april: 4, mai: 5, juni: 6, juli: 7, august: 8, september: 9, oktober: 10, november: 11, dezember: 12 };
+
+const CITY_ISO = { ...IOC_TO_ISO, SVN: 'SI' };
+
+function parseLocalDate(txt, year, months) {
+    const m = (txt || '').toLowerCase().match(/(\d{1,2})\.?\s+([a-zà-ÿ]+)/);
+    if (!m) return null;
+    const mo = months[m[2]];
+    return mo ? iso(year, mo, +m[1]) : null;
+}
+
+function parseItalianRoute(txt) {
+    let t = (txt || '').replace(/\[\w+\]/g, '').trim();
+    let hint = null;
+    if (/cron\.?\s*individuale|cronometro individuale/i.test(t)) hint = 'itt';
+    else if (/cron\.?\s*(?:a\s*squadre|squadre)|cronosquadre/i.test(t)) hint = 'ttt';
+    t = t.replace(/\s*\((?:cron[^)]*|cronometro[^)]*|cronosquadre[^)]*)\)/i, '').trim();
+    const parts = t.split(/\s*>\s*/);
+    const parseCity = (raw) => {
+        let s = raw.trim();
+        let country = null;
+        const m = s.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+        if (m) {
+            const code = m[2].trim().toUpperCase();
+            if (/^[A-Z]{3}$/.test(code)) {
+                country = CITY_ISO[code] || null;
+                s = m[1].trim();
+            } else if (/(autodromo|circuito|ippodromo|velodromo)/i.test(m[2])) {
+                s = m[1].trim(); // drop venue annotations, keep climb names like "(Monte Livata)"
+            }
+        }
+        return { city: s, country };
+    };
+    if (parts.length === 2) {
+        const from = parseCity(parts[0]);
+        const to = parseCity(parts[1]);
+        if (!from.country) from.country = to.country;
+        if (!to.country) to.country = from.country;
+        return { from, to, hint };
+    }
+    const c = parseCity(t);
+    return { from: c, to: c, hint };
+}
+
+function parseItalianGt($, gt, def, year) {
+    const stageTable = $('table').toArray().find((t) => {
+        const head = $(t).find('tr').first().text().replace(/\s+/g, ' ');
+        return /Tappa/i.test(head) && /Percorso/i.test(head) && /km/i.test(head);
+    });
+    if (!stageTable) return false;
+    $(stageTable).find('tr').slice(1).each((_, tr) => {
+        const cells = $(tr).find('td,th');
+        const texts = cells.map((i, el) => $(el).text().replace(/\s+/g, ' ').trim()).get();
+        if (!texts.length) return;
+        if (/^totale/i.test(texts[0])) {
+            const clean = texts.join(' ').replace(/[^\d.,\s]/g, ' ').trim().replace(/\s/g, '');
+            const val = parseFloat(clean.replace(/\./g, '').replace(',', '.'));
+            if (Number.isFinite(val)) gt.totalDistance = val;
+            return;
+        }
+        const date = parseLocalDate(texts[1], year, IT_MONTHS);
+        if (!date) return;
+        if (/giorno di riposo/i.test(texts.slice(1).join(' ')) && !texts[0]) {
+            gt.stages.push({ rest: true, date });
+            return;
+        }
+        const n = parseInt(texts[0], 10);
+        if (!Number.isFinite(n)) return;
+        const { from, to, hint } = parseItalianRoute(texts[2] || '');
+        const distTxt = (texts[3] || '').replace(/\s/g, '').replace(',', '.');
+        const dist = parseFloat(distTxt.replace(/[^\d.]/g, ''));
+        const winner = cells.length > 4 ? wikiPerson($, cells[4]) : null;
+        gt.stages.push({
+            n, date,
+            from: from.city, to: to.city,
+            countryFrom: from.country || def.country, countryTo: to.country || def.country,
+            distance: Number.isFinite(dist) ? dist : null,
+            type: hint || 'flat',
+            winner: winner && winner.name && !/^\d/.test(winner.name) ? winner : null,
+        });
+    });
+    return gt.stages.length > 0;
+}
+
+/* ---- German Wikipedia has the stage "type" column (Flachetappe, Hügelige Etappe, ...) ---- */
+
+const DE_STAGE_TYPES = [
+    [/bergzeitfahren/i, 'itt'],
+    [/einzelzeitfahren/i, 'itt'],
+    [/mannschaftszeitfahren/i, 'ttt'],
+    [/hochgebirgsetappe|bergetappe|königsetappe/i, 'mountain'],
+    [/hügelige|huegelige|mittelschwere/i, 'hilly'],
+    [/flachetappe|flachetappe|flach/i, 'flat'],
+];
+
+function deStageType(txt) {
+    for (const [re, code] of DE_STAGE_TYPES) if (re.test(txt || '')) return code;
+    return null;
+}
+
+async function enrichFromGerman(gt, year) {
+    const title = gt.id === 'giro' ? `Giro d\u2019Italia ${year}` : gt.id === 'tour' ? `Tour de France ${year}` : `Vuelta a España ${year}`;
+    const html = await fetchWikiHtml('de', title);
+    if (!html) return;
+    const $ = cheerio.load(html);
+    const stageTable = $('table').toArray().find((t) => {
+        const head = $(t).find('tr').first().text().replace(/\s+/g, ' ');
+        return /Etappe/i.test(head) && /\(km\)/i.test(head) && /type/i.test(head);
+    });
+    if (!stageTable) return;
+    $(stageTable).find('tr').slice(1).each((_, tr) => {
+        const cells = $(tr).find('td,th');
+        const texts = cells.map((i, el) => $(el).text().replace(/\s+/g, ' ').trim()).get();
+        const n = parseInt(texts[0], 10);
+        if (!Number.isFinite(n)) return;
+        const stage = gt.stages.find((s) => s.n === n);
+        if (!stage) return;
+        const kind = texts.map(deStageType).find(Boolean);
+        if (kind) stage.type = kind;
+        const deDate = parseLocalDate(texts[1], year, DE_MONTHS);
+        if (deDate) stage.date = deDate;
+    });
+}
+
+/* ---- Last resort for a next-season edition without a page yet: dates from "{year} UCI World Tour" ---- */
+
+async function fillDatesFromWorldTour(gt, def, year) {
+    const title = `${year} UCI World Tour`;
+    const html = await fetchWikiHtml('en', title);
+    if (!html) return false;
+    const $ = cheerio.load(html);
+    const names = { giro: /Giro d'Italia/i, tour: /Tour de France/i, vuelta: /Vuelta a Espa[ñn]a/i };
+    const re = names[def.id];
+    let found = null;
+    $('table').each((_, t) => {
+        if (found) return;
+        $(t).find('tr').each((_, tr) => {
+            if (found) return;
+            const cells = $(tr).find('td,th');
+            if (cells.length < 2) return;
+            if (!re.test($(cells[0]).text().replace(/\s+/g, ' ').trim())) return;
+            const dates = parseWikiDate($(cells[1]).text().replace(/\s+/g, ' ').trim(), year);
+            if (dates) found = dates;
+        });
+    });
+    if (!found) return false;
+    gt.startDate = found.start;
+    gt.endDate = found.end || found.start;
+    gt.status = 'upcoming';
+    gt.source = 'Wikipedia';
+    gt.provisional = true;
+    gt.url = `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`;
+    return true;
+}
+
+async function fetchGrandTour(def, year) {
+    const title = def.wiki(year);
+    console.log(`wiki GT: ${title}`);
+    const html = await fetchWikiHtml('en', title);
+    if (html) {
+        const gt = parseEnglishGt(html, def, year, title);
+        const hasData = gt.stages.length || Object.keys(gt.standings).length;
+        if (hasData) {
+            console.log(`  → ${gt.stages.filter((s) => !s.rest).length} stages, status=${gt.status}, gc=${(gt.standings.gc || []).length}`);
+            return gt;
+        }
+    }
+
+    // English page missing or empty (e.g. next season's Giro/Vuelta): try other-language editions.
+    for (const alt of def.alt || []) {
+        const altTitle = alt.title(year);
+        console.log(`wiki GT (${alt.lang}): ${altTitle}`);
+        const altHtml = await fetchWikiHtml(alt.lang, altTitle);
+        if (!altHtml) continue;
+        const $ = cheerio.load(altHtml);
+        const gt = baseGt(def, year);
+        gt.url = `https://${alt.lang}.wikipedia.org/wiki/${encodeURIComponent(altTitle.replace(/ /g, '_'))}`;
+        let ok = false;
+        if (alt.lang === 'it') ok = parseItalianGt($, gt, def, year);
+        if (!ok) continue;
+        await enrichFromGerman(gt, year);
+        finalizeGt(gt, def);
+        console.log(`  → ${gt.stages.filter((s) => !s.rest).length} stages (${alt.lang}), status=${gt.status}`);
+        return gt;
+    }
+
+    // No edition page yet: keep the edition with its dates ("Percorso non ancora annunciato").
+    console.log(`wiki GT dates: ${year} UCI World Tour`);
+    const gt = baseGt(def, year);
+    if (await fillDatesFromWorldTour(gt, def, year)) {
+        console.log(`  → dates ${gt.startDate} – ${gt.endDate} (route not announced yet)`);
+        return gt;
+    }
+    return null;
 }
 
 async function fetchGrandTours() {
@@ -755,7 +976,7 @@ async function fetchGrandTours() {
     for (const def of GT_DEFS) {
         for (const year of [YEAR, NEXT_YEAR]) {
             const gt = await fetchGrandTour(def, year);
-            if (gt && (gt.stages.length || gt.standings.gc)) tours.push(gt);
+            if (gt && (gt.stages.length || gt.standings.gc || gt.startDate)) tours.push(gt);
         }
     }
     return tours;
@@ -1083,6 +1304,14 @@ async function main() {
     console.log(`=== Cycling Calendar data fetch — ${NOW.toISOString()} ===`);
     fs.mkdirSync(OUT_DIR, { recursive: true });
 
+    if (process.argv.includes('--gt-only')) {
+        const tours = await fetchGrandTours();
+        fs.writeFileSync(path.join(OUT_DIR, 'grand-tours.json'), JSON.stringify({ updatedAt: NOW.toISOString(), tours }));
+        console.log('grand tours:', tours.map((t) => `${t.id} ${t.year} (${t.status}, ${t.stages.filter((s) => !s.rest).length} stages)`).join(', '));
+        if (errors.length) console.log('errors:', errors.length, errors.slice(0, 10));
+        return;
+    }
+
     const road = await fetchRoad();
     const wwt26 = await fetchWomenWt(YEAR);
     const wwt27 = await fetchWomenWt(NEXT_YEAR);
@@ -1122,7 +1351,7 @@ async function main() {
         counts: { total: races.length, ...counts, grandTours: tours.length },
         sources: [
             { name: 'FirstCycling', url: 'https://firstcycling.com', usedFor: 'Calendari strada / CX / MTB / gravel' },
-            { name: 'Wikipedia', url: 'https://en.wikipedia.org', usedFor: 'Grand Tours (tappe + classifiche), CX World Cup, Women’s World Tour' },
+            { name: 'Wikipedia', url: 'https://en.wikipedia.org', usedFor: 'Grand Tours (tappe + classifiche; edizioni future da it/de wiki), CX World Cup, Women’s World Tour' },
             { name: 'HG Cross', url: 'https://hgcross.be', usedFor: 'Calendario HG Cross (ex Exact Cross)' },
             { name: 'ProCyclingStats (archivio)', url: 'https://www.procyclingstats.com', usedFor: 'Archivio 2026 continentali / donne elite' },
         ],

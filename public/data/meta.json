@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T12:38:27.024Z",
+  "updatedAt": "2026-12-22T09:50:45.259Z",
   "season": {
     "road": 2026,
     "roadNext": 2027,
@@ -8,12 +8,12 @@
     "gravel": 2026
   },
   "counts": {
-    "total": 2360,
-    "cx": 496,
+    "total": 2365,
+    "cx": 501,
     "road": 1527,
     "gravel": 163,
     "mtb": 174,
-    "grandTours": 4
+    "grandTours": 6
   },
   "sources": [
     {
@@ -24,7 +24,7 @@
     {
       "name": "Wikipedia",
       "url": "https://en.wikipedia.org",
-      "usedFor": "Grand Tours (tappe + classifiche), CX World Cup, Women’s World Tour"
+      "usedFor": "Grand Tours (tappe + classifiche; edizioni future da it/de wiki), CX World Cup, Women’s World Tour"
     },
     {
       "name": "HG Cross",
@@ -37,14 +37,5 @@
       "usedFor": "Archivio 2026 continentali / donne elite"
     }
   ],
-  "errors": [
-    {
-      "url": "https://en.wikipedia.org/api/rest_v1/page/html/2027%20Giro%20d'Italia",
-      "error": "HTTP 404"
-    },
-    {
-      "url": "https://en.wikipedia.org/api/rest_v1/page/html/2027%20Vuelta%20a%20Espa%C3%B1a",
-      "error": "HTTP 404"
-    }
-  ]
+  "errors": []
 }

@@ -155,14 +155,24 @@ export function majorRaces(races, filters) {
     });
 }
 
-/* Most relevant edition of a GT: ongoing > latest completed > next upcoming. */
-export function featuredTour(list) {
-    const rel = (t) => (t.status === 'ongoing' ? 0 : t.status === 'completed' ? 1 : 2);
+/* Most relevant edition of a GT: ongoing > next upcoming > latest completed. */
+export function gtRelevance(t) {
+    if (t.status === 'ongoing') return 0;
+    if (t.status === 'upcoming') return 1;
+    return 2;
+}
+
+export function sortEditions(list) {
     return [...list].sort((a, b) => {
-        if (rel(a) !== rel(b)) return rel(a) - rel(b);
-        if (a.status === 'completed') return (b.endDate || '').localeCompare(a.endDate || '');
+        const ra = gtRelevance(a), rb = gtRelevance(b);
+        if (ra !== rb) return ra - rb;
+        if (ra === 2) return (b.endDate || '').localeCompare(a.endDate || '');
         return (a.startDate || '').localeCompare(b.startDate || '');
-    })[0];
+    });
+}
+
+export function featuredTour(list) {
+    return sortEditions(list)[0];
 }
 
 /* ------------------------------------------------------------ grand tours */
