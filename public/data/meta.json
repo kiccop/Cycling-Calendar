@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2027-01-01T13:25:58.079Z",
+  "updatedAt": "2027-01-02T11:57:52.053Z",
   "season": {
     "road": 2027,
     "roadNext": 2028,
@@ -8,9 +8,9 @@
     "gravel": 2027
   },
   "counts": {
-    "total": 1617,
+    "total": 1645,
     "road": 875,
-    "cx": 506,
+    "cx": 534,
     "gravel": 62,
     "mtb": 174,
     "grandTours": 3
